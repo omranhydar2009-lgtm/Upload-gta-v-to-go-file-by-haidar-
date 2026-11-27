@@ -33,7 +33,7 @@ jobs:
         run: |
           python -c "
           import requests
-          target_url = 'https://downloadcomputergames.net'
+          target_url = 'https://up.downloadcomputergames.net/2020/10/download-gta-5-for-pc/GTA-V.zip'
           headers = {
               'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
           }
