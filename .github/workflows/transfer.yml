@@ -1,4 +1,4 @@
-name: Upload Windows Update to Gofile
+name: Upload Windows KB5132057 to Gofile
 
 on:
   workflow_dispatch:
@@ -30,13 +30,13 @@ jobs:
         run: |
           python -c "
           import requests
-          target_url = 'https://catalog.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/d8b7f92b-bd35-4b4c-96e5-46ce984b31e0/public/windows11.0-kb5043080-x64_953449672073f8fb99badb4cc6d5d7849b9c83e8.msu'
+          target_url = 'https://catalog.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/1b9e8131-8078-4e85-9ddd-0610a6441e33/public/windows11.0-kb5132057-x64_ed1098ec42ade595190d4af1134f9ea60cd242ca.msu'
           headers = {
               'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
           }
           with requests.get(target_url, stream=True, headers=headers) as r:
               r.raise_for_status()
-              with open('windows11.0-kb5043080-x64.msu', 'wb') as f:
+              with open('windows11.0-kb5132057-x64.msu', 'wb') as f:
                   for chunk in r.iter_content(chunk_size=1048576):
                       if chunk:
                           f.write(chunk)
@@ -44,7 +44,7 @@ jobs:
 
       - name: Verify Size
         run: |
-          FILE_SIZE=$(stat -c%s "windows11.0-kb5043080-x64.msu")
+          FILE_SIZE=$(stat -c%s "windows11.0-kb5132057-x64.msu")
           echo "Downloaded file size: $FILE_SIZE bytes"
           if [ $FILE_SIZE -lt 10000000 ]; then
             echo "File size too small, download might have failed."
@@ -57,7 +57,7 @@ jobs:
         run: |
           RESPONSE=$(curl -s -X POST "https://gofile.io" \
             -H "Authorization: Bearer $GOFILE_TOKEN" \
-            -F "file=@windows11.0-kb5043080-x64.msu")
+            -F "file=@windows11.0-kb5132057-x64.msu")
             
           echo "Full Response: $RESPONSE"
           DOWNLOAD_PAGE=$(echo "$RESPONSE" | jq -r '.data.downloadPage')
