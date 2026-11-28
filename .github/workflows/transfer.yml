@@ -1,23 +1,23 @@
-name: Transfer Windows KB5132057 to Gofile
+name: Upload URL to Gofile
 
 on:
   workflow_dispatch:
+    inputs:
+      file_url:
+        description: 'Direct download URL'
+        required: true
+        type: string
+      file_name:
+        description: 'Name of the uploaded file'
+        required: true
+        default: 'download.zip'
+        type: string
 
 jobs:
   transfer:
     runs-on: ubuntu-latest
-    steps:
-      - name: Free Disk Space
-        uses: endersonmenezes/free-disk-space@v4
-        with:
-          remove_android: true
-          remove_dotnet: true
-          remove_haskell: true
-          remove_large_packages: true
-          remove_docker_images: true
-          rm_cmd: "rmz"
-          rmz_version: "3.2.0"
 
+    steps:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -26,42 +26,64 @@ jobs:
       - name: Install Dependencies
         run: pip install requests
 
-      - name: Download Windows Update
+      - name: Download File
+        env:
+          FILE_URL: ${{ inputs.file_url }}
+          FILE_NAME: ${{ inputs.file_name }}
         run: |
-          python -c "
+          python - <<'PY'
           import requests
-          target_url = 'https://catalog.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/1b9e8131-8078-4e85-9ddd-0610a6441e33/public/windows11.0-kb5132057-x64_ed1098ec42ade595190d4af1134f9ea60cd242ca.msu'
+          import os
+
+          url = os.environ["FILE_URL"]
+          filename = os.environ["FILE_NAME"]
+
           headers = {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
+              "User-Agent": "Mozilla/5.0"
           }
-          with requests.get(target_url, stream=True, headers=headers) as r:
+
+          with requests.get(url, stream=True, headers=headers, timeout=60) as r:
               r.raise_for_status()
-              with open('kb5132057.msu', 'wb') as f:
-                  for chunk in r.iter_content(chunk_size=1048576):
+
+              with open(filename, "wb") as f:
+                  for chunk in r.iter_content(chunk_size=1024*1024):
                       if chunk:
                           f.write(chunk)
-          "
 
-      - name: Verify Size
+          print("Download completed:", filename)
+          PY
+
+      - name: Verify Download
         run: |
-          FILE_SIZE=$(stat -c%s "kb5132057.msu")
-          echo "Downloaded file size: $FILE_SIZE bytes"
-          if [ $FILE_SIZE -lt 100000000 ]; then
-            echo "File size too small, download might have failed."
+          FILE_NAME="${{ inputs.file_name }}"
+          if [ ! -s "$FILE_NAME" ]; then
+            echo "Download failed or file is empty."
             exit 1
           fi
+
+          ls -lh "$FILE_NAME"
 
       - name: Upload to Gofile
         env:
           GOFILE_TOKEN: ${{ secrets.GOFILE_TOKEN }}
+          FILE_NAME: ${{ inputs.file_name }}
         run: |
-          RESPONSE=$(curl -s -X POST "https://gofile.io" \
+          RESPONSE=$(curl -sS -X POST "https://upload.gofile.io/uploadfile" \
             -H "Authorization: Bearer $GOFILE_TOKEN" \
-            -F "file=@kb5132057.msu;type=application/octet-stream")
-            
-          echo "Full Response: $RESPONSE"
+            -F "file=@$FILE_NAME")
+
+          echo "$RESPONSE" | jq .
+
+          STATUS=$(echo "$RESPONSE" | jq -r '.status')
+
+          if [ "$STATUS" != "ok" ]; then
+            echo "Upload failed!"
+            exit 1
+          fi
+
           DOWNLOAD_PAGE=$(echo "$RESPONSE" | jq -r '.data.downloadPage')
-          echo "=========================================="
-          echo "رابط التحميل من Gofile:"
+
+          echo "================================"
+          echo "Gofile Upload Successful!"
           echo "$DOWNLOAD_PAGE"
-          echo "=========================================="
+          echo "================================"
