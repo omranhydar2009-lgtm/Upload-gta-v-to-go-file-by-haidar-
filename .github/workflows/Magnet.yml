@@ -60,13 +60,12 @@ jobs:
           FOLDER_ID=""
           DOWNLOAD_PAGE=""
 
-          # رفع الملفات واحداً تلو الآخر في نفس المجلد
           find downloaded_files -type f | while read -r FILE_PATH; do
             echo "=========================================="
             echo "Uploading: $FILE_PATH"
             
             if [ -z "$FOLDER_ID" ]; then
-              RESPONSE=$(curl -sS -X POST "https://gofile.io" \
+              RESPONSE=$(curl --http1.1 --retry 3 --retry-delay 5 -sS -X POST "https://gofile.io" \
                 -H "Authorization: Bearer $GOFILE_TOKEN" \
                 -F "file=@$FILE_PATH")
               
@@ -75,7 +74,7 @@ jobs:
               
               echo ">>> Folder Created! Direct Link: $DOWNLOAD_PAGE <<<"
             else
-              RESPONSE=$(curl -sS -X POST "https://gofile.io" \
+              RESPONSE=$(curl --http1.1 --retry 3 --retry-delay 5 -sS -X POST "https://gofile.io" \
                 -H "Authorization: Bearer $GOFILE_TOKEN" \
                 -F "folderId=$FOLDER_ID" \
                 -F "file=@$FILE_PATH")
@@ -90,7 +89,3 @@ jobs:
             
             echo "Uploaded successfully!"
           done
-
-          echo "=========================================="
-          echo "All files uploaded to Gofile!"
-          echo "=========================================="
