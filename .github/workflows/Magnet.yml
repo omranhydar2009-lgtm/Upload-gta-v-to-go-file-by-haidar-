@@ -48,44 +48,97 @@ jobs:
                  --bt-tracker="$TRACKERS" \
                  "$MAGNET_URL"
 
+      
       - name: Upload Files Directly to Gofile
         env:
           GOFILE_TOKEN: ${{ secrets.GOFILE_TOKEN }}
+        shell: bash
         run: |
-          if [ -z "$(ls -A downloaded_files)" ]; then
-            echo "Download failed or directory is empty."
-            exit 1
-          fi
+          set -euo pipefail
 
+          UPLOAD_URL="https://upload.gofile.io/uploadfile"
           FOLDER_ID=""
           DOWNLOAD_PAGE=""
 
-          find downloaded_files -type f | while read -r FILE_PATH; do
+          if [ -z "${GOFILE_TOKEN:-}" ]; then
+            echo "ERROR: GOFILE_TOKEN is missing!"
+            exit 1
+          fi
+
+          mapfile -d '' FILES < <(find downloaded_files -type f -print0)
+
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "ERROR: No files found!"
+            exit 1
+          fi
+
+          echo "Found ${#FILES[@]} files."
+
+          for FILE_PATH in "${FILES[@]}"; do
             echo "=========================================="
             echo "Uploading: $FILE_PATH"
-            
+
             if [ -z "$FOLDER_ID" ]; then
-              RESPONSE=$(curl --http1.1 --retry 3 --retry-delay 5 -sS -X POST "https://gofile.io" \
+              RESPONSE=$(curl --http1.1 \
+                --retry 3 \
+                --retry-delay 5 \
+                --retry-all-errors \
+                --connect-timeout 60 \
+                --max-time 0 \
+                -sS \
+                -X POST "$UPLOAD_URL" \
                 -H "Authorization: Bearer $GOFILE_TOKEN" \
-                -F "file=@$FILE_PATH")
-              
-              FOLDER_ID=$(echo "$RESPONSE" | jq -r '.data.parentFolder')
-              DOWNLOAD_PAGE=$(echo "$RESPONSE" | jq -r '.data.downloadPage')
-              
-              echo ">>> Folder Created! Direct Link: $DOWNLOAD_PAGE <<<"
+                -F "file=@$FILE_PATH") || {
+                  echo "Upload request failed!"
+                  exit 1
+                }
             else
-              RESPONSE=$(curl --http1.1 --retry 3 --retry-delay 5 -sS -X POST "https://gofile.io" \
+              RESPONSE=$(curl --http1.1 \
+                --retry 3 \
+                --retry-delay 5 \
+                --retry-all-errors \
+                --connect-timeout 60 \
+                --max-time 0 \
+                -sS \
+                -X POST "$UPLOAD_URL" \
                 -H "Authorization: Bearer $GOFILE_TOKEN" \
                 -F "folderId=$FOLDER_ID" \
-                -F "file=@$FILE_PATH")
+                -F "file=@$FILE_PATH") || {
+                  echo "Upload request failed!"
+                  exit 1
+                }
             fi
 
-            STATUS=$(echo "$RESPONSE" | jq -r '.status')
+            STATUS=$(echo "$RESPONSE" | jq -r '.status // empty')
+
             if [ "$STATUS" != "ok" ]; then
-              echo "Failed to upload $FILE_PATH"
+              echo "ERROR: GoFile rejected the upload!"
               echo "$RESPONSE" | jq .
               exit 1
             fi
-            
-            echo "Uploaded successfully!"
+
+            if [ -z "$FOLDER_ID" ]; then
+              FOLDER_ID=$(echo "$RESPONSE" | jq -r '.data.parentFolder // empty')
+              DOWNLOAD_PAGE=$(echo "$RESPONSE" | jq -r '.data.downloadPage // empty')
+
+              if [ -z "$FOLDER_ID" ]; then
+                echo "ERROR: Could not obtain folder ID!"
+                echo "$RESPONSE" | jq .
+                exit 1
+              fi
+
+              echo ""
+              echo "Folder created successfully!"
+              echo "Folder ID: $FOLDER_ID"
+              echo "Download Link: $DOWNLOAD_PAGE"
+            fi
+
+            echo "Successfully uploaded: $FILE_PATH"
           done
+
+          echo ""
+          echo "=========================================="
+          echo "ALL FILES UPLOADED SUCCESSFULLY!"
+          echo "Total files: ${#FILES[@]}"
+          echo "Final Gofile Link: $DOWNLOAD_PAGE"
+          echo "=========================================="
