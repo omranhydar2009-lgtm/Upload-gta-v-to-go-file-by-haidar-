@@ -1,4 +1,4 @@
-name: Upload Large Torrent (31GB+) to Gofile
+name: Upload Fast Torrent to Gofile
 
 on:
   workflow_dispatch:
@@ -26,18 +26,26 @@ jobs:
       - name: Install aria2 and jq
         run: |
           sudo apt-get update
-          sudo apt-get install -y aria2 jq
+          sudo apt-get install -y aria2 jq curl
 
-      - name: Download Torrent via Magnet
+      - name: Download Torrent via Magnet (Turbo Speed)
         env:
           MAGNET_URL: ${{ inputs.magnet_url }}
         run: |
           mkdir -p downloaded_files
+          
+          # جلب أحدث قائمة Trackers نشطة لزيادة عدد الـ Seeders وتسريع التحميل
+          TRACKERS=$(curl -sS https://githubusercontent.com | tr '\n' ',' | sed 's/,$//')
+          
           aria2c --dir=downloaded_files \
                  --seed-time=0 \
                  --max-overall-upload-limit=10K \
                  --bt-stop-timeout=900 \
                  --file-allocation=none \
+                 --bt-max-peers=200 \
+                 --max-connection-per-server=16 \
+                 --split=16 \
+                 --bt-tracker="$TRACKERS" \
                  "$MAGNET_URL"
 
       - name: Upload Files Directly to Gofile
@@ -52,20 +60,21 @@ jobs:
           FOLDER_ID=""
           DOWNLOAD_PAGE=""
 
-          # البحث عن كل الملفات المحملة ورفعها واحداً تلو الآخر في نفس المجلد
+          # رفع الملفات واحداً تلو الآخر في نفس المجلد
           find downloaded_files -type f | while read -r FILE_PATH; do
+            echo "=========================================="
             echo "Uploading: $FILE_PATH"
             
             if [ -z "$FOLDER_ID" ]; then
-              # رفع أول ملف لإنشاء مجلد جديد والحصول على رقمه
               RESPONSE=$(curl -sS -X POST "https://gofile.io" \
                 -H "Authorization: Bearer $GOFILE_TOKEN" \
                 -F "file=@$FILE_PATH")
               
               FOLDER_ID=$(echo "$RESPONSE" | jq -r '.data.parentFolder')
               DOWNLOAD_PAGE=$(echo "$RESPONSE" | jq -r '.data.downloadPage')
+              
+              echo ">>> Folder Created! Direct Link: $DOWNLOAD_PAGE <<<"
             else
-              # رفع باقي الملفات داخل نفس المجلد
               RESPONSE=$(curl -sS -X POST "https://gofile.io" \
                 -H "Authorization: Bearer $GOFILE_TOKEN" \
                 -F "folderId=$FOLDER_ID" \
@@ -84,5 +93,4 @@ jobs:
 
           echo "=========================================="
           echo "All files uploaded to Gofile!"
-          echo "Folder Link: $DOWNLOAD_PAGE"
           echo "=========================================="
