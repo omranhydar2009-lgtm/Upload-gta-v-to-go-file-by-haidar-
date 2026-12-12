@@ -1,4 +1,4 @@
-name: Extract GTA V 06.bin to Artifact
+name: Extract fg-06.bin to Artifact
 
 on:
   workflow_dispatch:
@@ -14,18 +14,37 @@ jobs:
 
       - name: Download GTA V ZIP
         run: |
-          aria2c -x 16 -s 16 -k 1M --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64)" --referer="https://downloadcomputergames.net" "https://downloadcomputergames.net" -o archive.zip
+          HOST="up.downloadcomputergames.net"
+          FILE_PATH="2020/10/download-gta-5-for-pc/GTA-V.zip"
+          TARGET_URL="https://${HOST}/${FILE_PATH}"
+          
+          aria2c -x 16 -s 16 -k 1M \
+            --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" \
+            --referer="https://downloadcomputergames.net" \
+            "$TARGET_URL" -o archive.zip
+            
+          ls -lh archive.zip
+          file archive.zip
 
-      - name: Extract 06.bin Only
+          if file archive.zip | grep -q "HTML"; then
+            echo "خطأ: السيرفر أعاد صفحة HTML بدلاً من ملف اللعبة."
+            exit 1
+          fi
+
+      - name: Extract fg-06.bin Only
         run: |
           mkdir -p extracted
-          7z e archive.zip "*06.bin" -r -o./extracted -y
-          ls -lh ./extracted/
-          md5sum ./extracted/*
+          7z e archive.zip "fg-06.bin" -r -o./extracted -y
+          if [ ! -f "./extracted/fg-06.bin" ]; then
+            echo "لم يتم العثور على ملف fg-06.bin داخل الأرشيف!"
+            exit 1
+          fi
+          ls -lh ./extracted/fg-06.bin
+          md5sum ./extracted/fg-06.bin
 
       - name: Upload to GitHub Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: fitgirl-06-bin
-          path: ./extracted/*
+          name: fg-06-bin
+          path: ./extracted/fg-06.bin
           retention-days: 1
