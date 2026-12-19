@@ -1,72 +1,147 @@
-name: Transfer GTA V to Gofile
+
+name: Extreme Game Compression to Gofile
 
 on:
   workflow_dispatch:
+    inputs:
+      file_name:
+        description: 'Choose the final archive name'
+        required: true
+        default: 'Stray-Ultra.7z'
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
-  transfer:
+  compress-and-upload:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
+
     steps:
-      # 1. تفريغ مساحة على السيرفر لتكفي ملف 30 جيجابايت
-      - name: Free Disk Space
-        uses: endersonmenezes/free-disk-space@v4
-        with:
-          remove_android: true
-          remove_dotnet: true
-          remove_haskell: true
-          remove_large_packages: true
-          remove_docker_images: true
-          rm_cmd: "rmz"
-          rmz_version: "3.2.0"
-
-      # 2. إعداد بايثون وتثبيت مكتبة requests كما في كودك
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
-
-      - name: Install Dependencies
-        run: pip install requests
-
-      # 3. تحميل الملف باستخدام نفس أسلوبك (Stream + User-Agent)
-      - name: Download GTA-V.zip
+      - name: Install Compression Tools
         run: |
-          python -c "
-          import requests
-          target_url = 'https://up.downloadcomputergames.net/2020/10/download-gta-5-for-pc/GTA-V.zip'
-          headers = {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
-          }
-          with requests.get(target_url, stream=True, headers=headers) as r:
-              r.raise_for_status()
-              with open('GTA-V.zip', 'wb') as f:
-                  for chunk in r.iter_content(chunk_size=1048576):
-                      if chunk:
-                          f.write(chunk)
-          "
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full jq curl
 
-      # 4. التحقق من أن الملف ليس صفحة خطأ HTML وأن حجمه كبير
-      - name: Verify Size
+      - name: Download Stray RAR
         run: |
-          FILE_SIZE=$(stat -c%s "GTA-V.zip")
-          echo "Downloaded file size: $FILE_SIZE bytes"
-          if [ $FILE_SIZE -lt 100000000 ]; then
-            echo "File size too small, download might have failed."
-            exit 1
-          fi
+          curl -L \
+            --fail \
+            --retry 5 \
+            --retry-all-errors \
+            --connect-timeout 30 \
+            "https://file-eu-par-2.gofile.io/download/web/a613f030-6f29-4d33-ac35-4c6738247fcd/Stray-SteamRIP.com.rar" \
+            -o source.rar
 
-      # 5. الرفع إلى حسابك في Gofile باستخدام الـ API الرسمي المحدث
+          ls -lh source.rar
+          df -h /
+
+      - name: Verify Source Archive
+        run: |
+          7z t source.rar
+
+      - name: Extract Game Files
+        run: |
+          mkdir -p extracted output
+
+          7z x source.rar \
+            -oextracted \
+            -y
+
+          echo "Extraction completed!"
+
+          du -sh extracted
+          find extracted -type f | wc -l
+
+      - name: Prepare Output Filename
+        env:
+          FILE_NAME: ${{ inputs.file_name }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+
+          name = os.path.basename(os.environ["FILE_NAME"])
+          name = re.sub(r'[^a-zA-Z0-9._-]', '_', name)
+
+          if not name.lower().endswith(".7z"):
+              name += ".7z"
+
+          if name == ".7z":
+              raise SystemExit("Invalid filename")
+
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"OUTPUT_NAME={name}\n")
+          PY
+
+      - name: Extreme LZMA2 Compression
+        run: |
+          cd extracted
+
+          7z a \
+            -t7z \
+            -mx=9 \
+            -m0=lzma2 \
+            -md=128m \
+            -mfb=273 \
+            -mmt=2 \
+            -ms=on \
+            "../output/$OUTPUT_NAME" \
+            .
+
+          cd ..
+
+          echo "Compression completed!"
+          ls -lh "output/$OUTPUT_NAME"
+
+      - name: Verify Compressed Archive
+        run: |
+          7z t "output/$OUTPUT_NAME"
+
+          echo "Archive verification successful!"
+
+      - name: Display Compression Results
+        run: |
+          echo "Original archive:"
+          du -h source.rar
+
+          echo "Extracted data:"
+          du -sh extracted
+
+          echo "Final archive:"
+          ls -lh "output/$OUTPUT_NAME"
+
       - name: Upload to Gofile
         env:
           GOFILE_TOKEN: ${{ secrets.GOFILE_TOKEN }}
         run: |
-          RESPONSE=$(curl -s -X POST "https://upload.gofile.io/uploadfile" \
+          if [ -z "$GOFILE_TOKEN" ]; then
+            echo "GOFILE_TOKEN secret is missing!"
+            exit 1
+          fi
+
+          RESPONSE=$(curl -sS \
+            --fail-with-body \
+            -X POST "https://upload.gofile.io/uploadfile" \
             -H "Authorization: Bearer $GOFILE_TOKEN" \
-            -F "file=@GTA-V.zip")
-            
-          echo "Full Response: $RESPONSE"
+            -F "file=@output/$OUTPUT_NAME")
+
+          echo "$RESPONSE" | jq .
+
+          STATUS=$(echo "$RESPONSE" | jq -r '.status')
+
+          if [ "$STATUS" != "ok" ]; then
+            echo "Gofile upload failed!"
+            exit 1
+          fi
+
           DOWNLOAD_PAGE=$(echo "$RESPONSE" | jq -r '.data.downloadPage')
-          echo "=========================================="
-          echo "رابط التحميل من Gofile:"
-          echo "$DOWNLOAD_PAGE"
-          echo "=========================================="
+
+          echo "================================"
+          echo "UPLOAD SUCCESSFUL!"
+          echo "File: $OUTPUT_NAME"
+          echo "Download: $DOWNLOAD_PAGE"
+          echo "================================"
+
+          echo "DOWNLOAD_PAGE=$DOWNLOAD_PAGE" >> "$GITHUB_ENV"
